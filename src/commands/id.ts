@@ -18,7 +18,7 @@ export class IdCommand extends Command {
             return;
         }
 
-        await interaction.editReply(thread.idRecipient);
+        await interaction.editReply(`<@${thread.idRecipient}> \`${thread.idRecipient}\``);
     }
 
     public override async messageRun(message: Message) {
@@ -29,7 +29,7 @@ export class IdCommand extends Command {
             return;
         }
 
-        await message.reply(thread.idRecipient);
+        await message.reply(`<@${thread.idRecipient}> \`${thread.idRecipient}\``);
     }
 
     public override registerApplicationCommands(registry: Command.Registry) {

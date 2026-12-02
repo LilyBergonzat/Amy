@@ -213,6 +213,8 @@ export class ThreadService {
             throw error;
         }
 
+        await channel.send(`This is the start of the modmail thread with ${user.toString()}`);
+
         const newThreadPing = await container.settings.get('new-thread-ping');
         const newThreadMessage = await container.settings.get('new-thread-message');
 
