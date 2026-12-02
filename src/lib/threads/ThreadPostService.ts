@@ -98,10 +98,11 @@ export class ThreadPostService {
             isAnonymous ?
                 guild.iconURL({ size: 64, forceStatic: true })
             :   staff.displayAvatarURL({ size: 64, forceStatic: true });
-        const sentMessage = await user.send(await this.buildMessage(displayName, avatar, contents, message));
+        const sentMessage = await user.send(await this.buildMessage(isAnonymous ? null : staff.id, displayName, avatar, contents, message));
         const mirrorMessage = await channel
             .send(
                 await this.buildMessage(
+                    isAnonymous ? null : staff.id,
                     displayName,
                     avatar,
                     contents,
@@ -149,6 +150,7 @@ export class ThreadPostService {
     }
 
     private async buildMessage(
+        authorId: string | null,
         displayName: string,
         avatar: string | null,
         contents: string | null,
@@ -164,7 +166,7 @@ export class ThreadPostService {
                 )
             :   [];
 
-        const messageContainer = await this.buildMessageContainer(displayName, avatar, contents, footer);
+        const messageContainer = await this.buildMessageContainer(authorId, displayName, avatar, contents, footer);
 
         return {
             flags: MessageFlags.IsComponentsV2,
@@ -218,6 +220,7 @@ export class ThreadPostService {
     }
 
     private async buildMessageContainer(
+        authorId: string | null,
         displayName: string,
         avatar?: string | null,
         contents?: string | null,
@@ -225,15 +228,15 @@ export class ThreadPostService {
     ) {
         const emojiAvatar = avatar ? await getEmojiAvatar(avatar) : null;
 
-        return displayName || contents || footer ?
+        return authorId || contents || footer ?
                 new ContainerBuilder()
                     .addTextDisplayComponents([
                         new TextDisplayBuilder()
-                            .setContent(`${emojiAvatar ? emojiAvatar.toString() : '👤'}   **${displayName}**`)
+                            .setContent(`${emojiAvatar ? emojiAvatar.toString() : '👤'}   **${authorId ? `<@${authorId}>` : displayName}**`)
                             .setId(COMPONENT_IDS.DisplayName),
                     ])
                     .addSeparatorComponents(
-                        displayName ?
+                        authorId ?
                             [
                                 new SeparatorBuilder()
                                     .setDivider(true)
@@ -352,7 +355,7 @@ export class ThreadPostService {
             message.author.displayAvatarURL({ size: 64, forceStatic: true });
 
         return channel.send({
-            ...(await this.buildMessage(displayName, avatar, message.content, message)),
+            ...(await this.buildMessage(message.author.id, displayName, avatar, message.content, message)),
             allowedMentions: { parse: [] },
         });
     }
