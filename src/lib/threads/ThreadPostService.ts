@@ -98,7 +98,9 @@ export class ThreadPostService {
             isAnonymous ?
                 guild.iconURL({ size: 64, forceStatic: true })
             :   staff.displayAvatarURL({ size: 64, forceStatic: true });
-        const sentMessage = await user.send(await this.buildMessage(isAnonymous ? null : staff.id, displayName, avatar, contents, message));
+        const sentMessage = await user.send(
+            await this.buildMessage(isAnonymous ? null : staff.id, displayName, avatar, contents, message),
+        );
         const mirrorMessage = await channel
             .send(
                 await this.buildMessage(
@@ -232,7 +234,9 @@ export class ThreadPostService {
                 new ContainerBuilder()
                     .addTextDisplayComponents([
                         new TextDisplayBuilder()
-                            .setContent(`${emojiAvatar ? emojiAvatar.toString() : '👤'}   **${authorId ? `<@${authorId}>` : displayName}**`)
+                            .setContent(
+                                `${emojiAvatar ? emojiAvatar.toString() : '👤'}   **${authorId ? `<@${authorId}>` : displayName}**`,
+                            )
                             .setId(COMPONENT_IDS.DisplayName),
                     ])
                     .addSeparatorComponents(

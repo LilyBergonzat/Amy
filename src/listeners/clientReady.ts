@@ -1,11 +1,11 @@
 import { ApplyOptions } from '@sapphire/decorators';
-import { Listener } from '@sapphire/framework';
+import { Events, Listener } from '@sapphire/framework';
 import { catchUp } from '../lib/threads/CatchUpService.js';
 import { ScheduledCloseService } from '../lib/ScheduledCloseService.js';
 
 @ApplyOptions<Listener.Options>({
     once: true,
-    event: 'clientReady',
+    event: Events.ClientReady,
 })
 export class ClientReadyListener extends Listener {
     public override async run() {

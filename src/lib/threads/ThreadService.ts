@@ -1,6 +1,13 @@
 import { container } from '@sapphire/framework';
 import { Prisma, type Thread, ThreadOpen } from '../../generated/prisma/client.js';
-import { type Attachment, type GuildMember, type Message, MessageReferenceType, type User } from 'discord.js';
+import {
+    type Attachment,
+    type GuildMember,
+    type Message,
+    MessageReferenceType,
+    type PartialGuildMember,
+    type User,
+} from 'discord.js';
 import { ThreadPostService } from './ThreadPostService.js';
 import { getSendableChannel } from '../utils/discord.js';
 import { ThreadLogService } from './ThreadLogService.js';
@@ -100,7 +107,11 @@ export class ThreadService {
         ThreadService.instance = this;
     }
 
-    public async getOpenThread(recipient: User, openedBy: User): Promise<ThreadWithMessages | null> {
+    public async getOpenThread(
+        recipient: User,
+        openedBy?: User | null,
+        repairIfBroken = true,
+    ): Promise<ThreadWithMessages | null> {
         const thread = await container.prisma.thread.findUnique({
             where: {
                 idRecipient_isOpen: {
@@ -111,7 +122,7 @@ export class ThreadService {
             include: { messages: true },
         });
 
-        return thread ? this.ensureValidThread(thread, recipient, openedBy) : null;
+        return thread ? this.ensureValidThread(thread, recipient, openedBy, repairIfBroken) : null;
     }
 
     public async getThreads(recipient: User): Promise<Thread[]> {
@@ -150,7 +161,7 @@ export class ThreadService {
         });
     }
 
-    public async createThread(user: User, openedBy: User): Promise<ThreadWithMessages | null> {
+    public async createThread(user: User, openedBy: User | null): Promise<ThreadWithMessages | null> {
         const category = await container.settings.getInboxCategory();
 
         if (!category) {
@@ -181,9 +192,9 @@ export class ThreadService {
         try {
             thread = await container.prisma.thread.create({
                 data: {
-                    idOpenedBy: openedBy.id,
-                    openedByData: JSON.stringify(await computeUserData(openedBy)),
-                    openedByUser: user.id === openedBy.id,
+                    idOpenedBy: openedBy?.id,
+                    openedByData: openedBy ? JSON.stringify(await computeUserData(openedBy)) : null,
+                    openedByUser: user.id === openedBy?.id,
                     idRecipient: user.id,
                     recipientData: JSON.stringify(await computeUserData(user)),
                     isOpen: ThreadOpen.OPEN,
@@ -205,7 +216,7 @@ export class ThreadService {
         const newThreadPing = await container.settings.get('new-thread-ping');
         const newThreadMessage = await container.settings.get('new-thread-message');
 
-        if (user.id === openedBy.id && (newThreadPing || newThreadMessage)) {
+        if (user.id === openedBy?.id && (newThreadPing || newThreadMessage)) {
             await channel.send(`${newThreadPing ? `<@&${newThreadPing}>` : ''}\n${newThreadMessage ?? ''}`);
         }
 
@@ -444,6 +455,40 @@ export class ThreadService {
         await channel?.send('Canceling scheduled close.').catch((error) => container.logger.error(error));
     }
 
+    public async guildMemberRemoveHandler(member: GuildMember | PartialGuildMember) {
+        const guildId = await container.settings.get('inbox-server');
+
+        if (member.guild.id !== guildId) {
+            return;
+        }
+
+        const thread = await this.getOpenThread(member.user, undefined, false);
+        const channel = thread ? await this.getThreadChannel(thread) : null;
+
+        if (!channel) {
+            return;
+        }
+
+        await channel.send(`User is **no longer** on the server.`);
+    }
+
+    public async guildMemberAddHandler(member: GuildMember | PartialGuildMember) {
+        const guildId = await container.settings.get('inbox-server');
+
+        if (member.guild.id !== guildId) {
+            return;
+        }
+
+        const thread = await this.getOpenThread(member.user, undefined, false);
+        const channel = thread ? await this.getThreadChannel(thread) : null;
+
+        if (!channel) {
+            return;
+        }
+
+        await channel.send(`User is **back** on the server.`);
+    }
+
     private async getAttachmentData(threadId: string, attachments: Attachment[]) {
         const data =
             attachments.length > 0 ?
@@ -473,14 +518,23 @@ export class ThreadService {
     private async ensureValidThread(
         thread: ThreadWithMessages,
         recipient: User,
-        openedBy: User,
+        openedBy?: User | null,
+        repairIfBroken = true,
     ): Promise<ThreadWithMessages | null> {
         const channel = await getSendableChannel(thread.idChannel);
         let fixedThread: ThreadWithMessages | null = thread;
 
         if (!channel) {
+            if (!repairIfBroken) {
+                return null;
+            }
+
+            const openedByUser =
+                openedBy ??
+                (thread.idOpenedBy ? await container.client.users.fetch(thread.idOpenedBy).catch(() => null) : null);
+
             await this.closeThread(thread);
-            fixedThread = await this.createThread(recipient, openedBy);
+            fixedThread = await this.createThread(recipient, openedByUser);
         }
 
         return fixedThread;
