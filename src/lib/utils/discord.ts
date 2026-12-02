@@ -1,5 +1,5 @@
 import { container } from '@sapphire/framework';
-import { type Attachment, type Sticker, StickerFormatType } from 'discord.js';
+import { type Attachment, type DiscordAPIError, RESTJSONErrorCodes, type Sticker, StickerFormatType } from 'discord.js';
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 import sharp from 'sharp';
@@ -113,4 +113,27 @@ export function isNotGalleryMedia(contentType: string | null): boolean;
 export function isNotGalleryMedia(contentTypeOrAttachment: Attachment | string | null): boolean;
 export function isNotGalleryMedia(contentTypeOrAttachment: Attachment | string | null): boolean {
     return !isGalleryMedia(contentTypeOrAttachment);
+}
+
+export function getUserFacingDiscordError(code: DiscordAPIError['code']) {
+    switch (code) {
+        case RESTJSONErrorCodes.CannotSendMessagesToThisUser:
+            return 'Cannot send messages to this user. Either the user has disabled DMs, we do not share a server, or they blocked me.';
+
+        case RESTJSONErrorCodes.InvalidFormBodyOrContentType:
+            return 'Invalid content. The message you are trying to send is probably too long.';
+
+        case RESTJSONErrorCodes.MaximumNumberOfAttachmentsInAMessageReached:
+            return 'You have reached the maximum number of attachments in a message.';
+
+        case RESTJSONErrorCodes.RequestEntityTooLarge:
+            return 'At least one attachment in your message is too big to be sent.';
+
+        default:
+            const errorName = (Object.keys(RESTJSONErrorCodes) as Array<keyof typeof RESTJSONErrorCodes>).find(
+                (key) => RESTJSONErrorCodes[key] === code,
+            );
+
+            return `Unmapped error. Code: ${code}.${errorName ? ` Name: \`${errorName}\`.` : ''}`;
+    }
 }

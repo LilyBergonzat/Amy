@@ -3,6 +3,7 @@ import { type Args, Command, type MessageCommand } from '@sapphire/framework';
 import type { Message } from 'discord.js';
 import { fetchSnippet } from '../lib/SnippetService.js';
 import { getCommandMention } from '../lib/utils/mention.js';
+import { ThreadPostService } from '../lib/threads/ThreadPostService.js';
 
 @ApplyOptions<Command.Options>({
     description: '(In a thread) Reply to the current thread',
@@ -60,7 +61,7 @@ export class ReplyCommand extends Command {
             contents = snippet.content;
         }
 
-        const sent = await this.container.threads.sendMessageFromStaff(
+        const { error, discordError } = await this.container.threads.sendMessageFromStaff(
             thread,
             contents,
             message.member!,
@@ -68,8 +69,10 @@ export class ReplyCommand extends Command {
             anonymousOverride,
         );
 
-        if (!sent) {
-            await message.reply('Unable to send your message. Make sure the bot is properly configured.');
+        if (error) {
+            await message.reply(
+                `Unable to send your message. ${ThreadPostService.getUserFacingPostError(error, discordError)}`,
+            );
         }
     }
 }

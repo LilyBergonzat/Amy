@@ -8,6 +8,7 @@ import type { Snippet } from '../generated/prisma/client.js';
 import { getCommandMention } from './utils/mention.js';
 import { SNIPPET_PRECONDITION_ERROR_IDENTIFIER } from '../preconditions/snippetPrecondition.js';
 import type { Message } from 'discord.js';
+import { ThreadPostService } from './threads/ThreadPostService.js';
 
 export const SNIPPET_NAME_MAX_LENGTH = 80;
 export const SNIPPET_CONTENT_MAX_LENGTH = 4000;
@@ -173,13 +174,19 @@ async function snippetCommandHandler(message: Message) {
         return true;
     }
 
-    await container.threads.sendMessageFromStaff(
+    const { error, discordError } = await container.threads.sendMessageFromStaff(
         thread,
         snippet.content,
         message.member!,
         message,
         anonymousFlagSet || notAnonymousFlagSet ? anonymousFlagSet : undefined,
     );
+
+    if (error) {
+        await message.reply(
+            `Unable to send your message. ${ThreadPostService.getUserFacingPostError(error, discordError)}`,
+        );
+    }
 
     return true;
 }

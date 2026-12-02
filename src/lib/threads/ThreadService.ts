@@ -340,7 +340,7 @@ export class ThreadService {
         message?: Message,
         anonymousOverride?: boolean,
     ) {
-        const [transferredMessage, mirrorMessage] = await this.postService.postStaffMessage(
+        const { sent, mirror, error, discordError } = await this.postService.postStaffMessage(
             thread,
             contents,
             staff,
@@ -348,24 +348,27 @@ export class ThreadService {
             anonymousOverride,
         );
 
-        if (!transferredMessage) {
-            return;
+        if (!sent || error) {
+            return { sent, mirror, error, discordError };
         }
 
         await this.saveStaffMessage(
             thread,
             contents,
             staff.user,
-            transferredMessage,
-            mirrorMessage ?? null,
+            sent,
+            mirror ?? null,
             await container.settings.isAnonymous(anonymousOverride),
             message,
         );
 
-        await message?.delete();
+        if (mirror) {
+            await message?.delete();
+        }
+
         await this.maybeCancelScheduledClose(thread);
 
-        return transferredMessage;
+        return { sent, mirror, error, discordError };
     }
 
     public async closeThread(thread: Thread, delay?: number | null) {

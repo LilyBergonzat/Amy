@@ -22,6 +22,7 @@ import {
 } from 'discord.js';
 import { MINUTE } from '../lib/utils/datetime.js';
 import { getCommandName } from '../lib/CommandService.js';
+import { ThreadPostService } from '../lib/threads/ThreadPostService.js';
 
 export const SNIPPET_CREATE_MODAL_PREFIX: string = 'snippet-create';
 export const SNIPPET_EDIT_MODAL_PREFIX: string = 'snippet-edit';
@@ -100,7 +101,7 @@ export default class extends Subcommand {
         }
 
         const staff = await interaction.guild!.members.fetch(interaction.user.id);
-        const sent = await this.container.threads.sendMessageFromStaff(
+        const { error, discordError } = await this.container.threads.sendMessageFromStaff(
             thread,
             snippet.content,
             staff,
@@ -108,8 +109,10 @@ export default class extends Subcommand {
             anonymousOverride,
         );
 
-        if (!sent) {
-            await interaction.editReply('Unable to send your message. Make sure the bot is properly configured.');
+        if (error) {
+            await interaction.editReply(
+                `Unable to send your message. ${ThreadPostService.getUserFacingPostError(error, discordError)}`,
+            );
             return;
         }
 

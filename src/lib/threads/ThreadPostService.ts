@@ -1,6 +1,7 @@
 import { type Thread, type ThreadMessage, ThreadOpen } from '../../generated/prisma/client.js';
 import {
     ContainerBuilder,
+    DiscordAPIError,
     FileBuilder,
     type GuildMember,
     MediaGalleryBuilder,
@@ -20,6 +21,7 @@ import {
 import { container } from '@sapphire/framework';
 import {
     getSendableChannel,
+    getUserFacingDiscordError,
     isGalleryMedia,
     isNotGalleryMedia,
     type StickerMedia,
@@ -28,12 +30,28 @@ import {
 import type { ThreadMessageWithThread } from './ThreadService.js';
 import { ComponentType } from 'discord-api-types/v10';
 import { getEmojiAvatar, replaceEmojis } from '../EmojiService.js';
+import { getCommandMention } from '../utils/mention.js';
 
 const COMPONENT_IDS = {
     DisplayName: 100,
     Separator: 200,
     Content: 300,
     Footer: 400,
+};
+
+export enum ThreadPostError {
+    UnknownError = 1,
+    InvalidConfiguration = 2,
+    InvalidUser = 3,
+    InvalidThread = 4,
+    DiscordError = 5,
+}
+
+type ThreadPostReturn = {
+    sent: Message | null;
+    mirror: Message | null;
+    error: ThreadPostError | null;
+    discordError: DiscordAPIError['code'] | null;
 };
 
 export class ThreadPostService {
@@ -45,6 +63,28 @@ export class ThreadPostService {
         }
 
         ThreadPostService.instance = this;
+    }
+
+    public static getUserFacingPostError(
+        error: NonNullable<ThreadPostReturn['error']>,
+        discordError: ThreadPostReturn['discordError'],
+    ) {
+        switch (error) {
+            case ThreadPostError.UnknownError:
+                return 'An unknown error occurred. The owner of this bot can check the server logs for more details.';
+
+            case ThreadPostError.InvalidConfiguration:
+                return `This server's configuration is either invalid or missing entirely. Please configure the bot first with ${getCommandMention('setup')}.`;
+
+            case ThreadPostError.InvalidUser:
+                return `The user could not be found. Maybe their account got deleted?`;
+
+            case ThreadPostError.InvalidThread:
+                return `This thread is broken. The data in the database drifted from what's actually available on the server.`;
+
+            case ThreadPostError.DiscordError:
+                return `Discord error: ${getUserFacingDiscordError(discordError!)}`;
+        }
     }
 
     public async postUserMessage(thread: Thread, message: Message) {
@@ -72,9 +112,11 @@ export class ThreadPostService {
     ) {
         const guild = await container.settings.getInboxServer();
         const user = await container.client.users.fetch(thread.idRecipient).catch(() => null);
+        const returnedData: ThreadPostReturn = { sent: null, mirror: null, error: null, discordError: null };
 
         if (!guild || !user) {
-            return [];
+            returnedData.error = user ? ThreadPostError.InvalidConfiguration : ThreadPostError.InvalidUser;
+            return returnedData;
         }
 
         if (message && message.partial) {
@@ -84,13 +126,15 @@ export class ThreadPostService {
         const channel = await container.threads.getThreadChannel(thread);
 
         if (!channel) {
-            return [];
+            returnedData.error = ThreadPostError.InvalidThread;
+            return returnedData;
         }
 
         const displayName = await container.settings.getStaffDisplayName(staff, anonymousOverride);
 
         if (!displayName) {
-            return [];
+            returnedData.error = ThreadPostError.InvalidConfiguration;
+            return returnedData;
         }
 
         const isAnonymous = await container.settings.isAnonymous(anonymousOverride);
@@ -98,23 +142,43 @@ export class ThreadPostService {
             isAnonymous ?
                 guild.iconURL({ size: 64, forceStatic: true })
             :   staff.displayAvatarURL({ size: 64, forceStatic: true });
-        const sentMessage = await user.send(
-            await this.buildMessage(isAnonymous ? null : staff.id, displayName, avatar, contents, message),
-        );
-        const mirrorMessage = await channel
-            .send(
-                await this.buildMessage(
-                    isAnonymous ? null : staff.id,
-                    displayName,
-                    avatar,
-                    contents,
-                    message,
-                    isAnonymous ? `Sent anonymously by **${staff.displayName}**` : undefined,
-                ),
-            )
-            .catch((error) => container.logger.error(error));
 
-        return [sentMessage, mirrorMessage];
+        returnedData.sent = await user
+            .send(await this.buildMessage(isAnonymous ? null : staff.id, displayName, avatar, contents, message))
+            .catch((discordError) => {
+                if (discordError instanceof DiscordAPIError) {
+                    returnedData.error = ThreadPostError.DiscordError;
+                    returnedData.discordError = discordError.code;
+
+                    return null;
+                }
+
+                returnedData.error = ThreadPostError.UnknownError;
+                container.logger.error(discordError);
+
+                return null;
+            });
+
+        returnedData.mirror =
+            returnedData.sent ?
+                await channel
+                    .send(
+                        await this.buildMessage(
+                            isAnonymous ? null : staff.id,
+                            displayName,
+                            avatar,
+                            contents,
+                            message,
+                            isAnonymous ? `Sent anonymously by **${staff.displayName}**` : undefined,
+                        ),
+                    )
+                    .catch((error) => {
+                        container.logger.error(error);
+                        return null;
+                    })
+            :   null;
+
+        return returnedData;
     }
 
     public async updateThreadMessage(threadMessage: ThreadMessageWithThread, content: string) {
